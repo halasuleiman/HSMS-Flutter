@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:gradproject/core/auth/auth_repository.dart';
 import 'package:gradproject/core/constants/app_colors.dart';
+import 'package:gradproject/core/constants/app_constants.dart';
 import 'package:gradproject/core/constants/app_text_styles.dart';
 import 'package:gradproject/core/validators/validators.dart';
 import 'package:gradproject/core/widgets/animated_input_field.dart';
@@ -46,8 +47,8 @@ class _LoginFormState extends State<LoginForm> {
         setState(() => _isLoading = false);
 
         if (result.success) {
-          ToastMessage.showSuccess(context, 'Login successful!');
-          Navigator.pushReplacementNamed(context, '/home');
+          ToastMessage.showSuccess(context, result.message ?? 'Login successful!');
+          Navigator.pushReplacementNamed(context, AppConstants.homeRoute);
         } else {
           ToastMessage.showError(context, result.error ?? 'Login failed. Please try again.');
         }
@@ -148,7 +149,7 @@ class _LoginFormState extends State<LoginForm> {
                     children: [
                       const Text('New to our platform? ', style: AppTextStyles.bodySmall),
                       GestureDetector(
-                        onTap: () => Navigator.pushNamed(context, '/register'),
+                        onTap: () => Navigator.pushNamed(context, AppConstants.registerRoute),
                         child: const Text('Create an account', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryAccent)),
                       ),
                     ],

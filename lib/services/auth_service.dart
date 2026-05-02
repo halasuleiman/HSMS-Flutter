@@ -1,85 +1,87 @@
-import 'dart:convert';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:gradproject/core/auth/token_manager.dart';
-import 'package:gradproject/core/constants/app_constants.dart';
+import 'package:gradproject/services/models/auth_response.dart';
+import 'package:gradproject/services/models/auth_user.dart';
+import 'package:gradproject/services/models/login_request.dart';
+import 'package:gradproject/services/models/register_authorized_member_request.dart';
+import 'package:gradproject/shared/config/api_config.dart';
+import 'package:gradproject/shared/network/api_client.dart';
+import 'package:gradproject/shared/network/api_exception.dart';
 
 class AuthService {
+  AuthService._internal({ApiClient? apiClient}) : _apiClient = apiClient ?? ApiClient();
+
   static final AuthService _instance = AuthService._internal();
+
   factory AuthService() => _instance;
-  AuthService._internal();
 
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
-  final TokenManager _tokenManager = TokenManager();
-
-  static const String _keyAccessToken = AppConstants.keyAccessToken;
-  static const String _keyRefreshToken = AppConstants.keyRefreshToken;
-  static const String _keyTokenExpiry = AppConstants.keyTokenExpiry;
-  static const String _keyUserId = AppConstants.keyUserId;
-  static const String _keyUserEmail = AppConstants.keyUserEmail;
-  static const String _keyUserName = AppConstants.keyUserName;
-  static const String _keyUserRole = AppConstants.keyUserRole;
+  final ApiClient _apiClient;
 
   Future<LoginResult> login(String email, String password) async {
     try {
-      // Simulate API call - In real app, replace with actual HTTP request
-      await Future.delayed(const Duration(seconds: 1));
+      final response = await _apiClient.post(
+        ApiEndpoints.login,
+        data: LoginRequest(email: email, password: password).toJson(),
+      );
+      final authResponse = AuthResponse.fromJson(response);
 
-      // In real app, these would come from API response
-      final expiryTime = DateTime.now().add(const Duration(hours: 1)).toIso8601String();
-      final refreshExpiryTime = DateTime.now().add(const Duration(days: 7)).toIso8601String();
-      final mockAccessToken = _generateMockToken(email, expiryTime);
-      final mockRefreshToken = _generateMockToken(email, refreshExpiryTime);
-      final userId = 'user_${DateTime.now().millisecondsSinceEpoch}';
-      final userName = email.split('@')[0];
+      if (!authResponse.success) {
+        return LoginResult(success: false, error: authResponse.message);
+      }
+
+      if (authResponse.user == null) {
+        return LoginResult(
+          success: false,
+          error: 'Login response is missing user information.',
+        );
+      }
+
+      if (authResponse.token == null || authResponse.token!.isEmpty) {
+        return LoginResult(
+          success: false,
+          error: 'Login response is missing an access token.',
+        );
+      }
 
       return LoginResult(
         success: true,
-        accessToken: mockAccessToken,
-        refreshToken: mockRefreshToken,
-        userId: userId,
-        userName: userName,
-        userRole: 'doctor',
+        message: authResponse.message,
+        accessToken: authResponse.token,
+        user: authResponse.user,
       );
-    } catch (e) {
-      return LoginResult(success: false, error: 'Network error: ${e.toString()}');
+    } on ApiException catch (e) {
+      return LoginResult(success: false, error: e.message);
+    } catch (_) {
+      return LoginResult(success: false, error: 'Unexpected error while logging in.');
     }
   }
 
-  Future<AuthStatus> checkAuthStatus() async {
-    return await _tokenManager.isAuthenticated()
-        ? AuthStatus.authenticated
-        : AuthStatus.notLoggedIn;
-  }
-
-  String _generateMockToken(String email, String expiryTime) {
-    final payload = {
-      'email': email,
-      'exp': expiryTime,
-      'iat': DateTime.now().toIso8601String(),
-    };
-    return base64Url.encode(utf8.encode(jsonEncode(payload)));
-  }
-
-  Future<Map<String, String?>> getUserInfo() async {
-    return {
-      'userId': await _storage.read(key: _keyUserId),
-      'email': await _storage.read(key: _keyUserEmail),
-      'name': await _storage.read(key: _keyUserName),
-      'role': await _storage.read(key: _keyUserRole),
-    };
-  }
-
-  Future<RegisterResult> register(Map<String, dynamic> userData) async {
+  Future<RegisterResult> registerAuthorizedMember(
+    RegisterAuthorizedMemberRequest request,
+  ) async {
     try {
-      await Future.delayed(const Duration(seconds: 1));
-      return RegisterResult(success: true);
-    } catch (e) {
-      return RegisterResult(success: false, error: 'Registration failed: ${e.toString()}');
-    }
-  }
+      final response = await _apiClient.post(
+        ApiEndpoints.registerAuthorizedMember,
+        data: request.toJson(),
+      );
+      final authResponse = AuthResponse.fromJson(response);
 
-  Future<void> logout() async {
-    await _storage.deleteAll();
+      if (!authResponse.success) {
+        return RegisterResult(success: false, error: authResponse.message);
+      }
+
+      return RegisterResult(
+        success: true,
+        message: authResponse.message,
+        accessToken: authResponse.token,
+        user: authResponse.user,
+      );
+    } on ApiException catch (e) {
+      return RegisterResult(success: false, error: e.message);
+    } catch (_) {
+      return RegisterResult(
+        success: false,
+        error: 'Unexpected error while creating the account.',
+      );
+    }
   }
 }
 
@@ -93,31 +95,35 @@ enum AuthStatus {
 class LoginResult {
   final bool success;
   final String? error;
+  final String? message;
   final String? accessToken;
-  final String? refreshToken;
-  final String? userId;
-  final String? userName;
-  final String? userRole;
+  final AuthUser? user;
 
   LoginResult({
     required this.success,
     this.error,
+    this.message,
     this.accessToken,
-    this.refreshToken,
-    this.userId,
-    this.userName,
-    this.userRole,
+    this.user,
   });
+
+  String? get userId => user?.userId;
+  String? get userName => user?.name;
+  String? get userRole => user?.role;
 }
 
 class RegisterResult {
   final bool success;
   final String? error;
   final String? message;
+  final String? accessToken;
+  final AuthUser? user;
 
   RegisterResult({
     required this.success,
     this.error,
     this.message,
+    this.accessToken,
+    this.user,
   });
 }

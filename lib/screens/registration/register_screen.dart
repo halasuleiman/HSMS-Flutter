@@ -1,8 +1,10 @@
 // lib/screens/registration/register_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:gradproject/core/auth/auth_repository.dart';
+import 'package:gradproject/core/constants/app_constants.dart';
 import 'package:gradproject/core/validators/validators.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gradproject/services/models/register_authorized_member_request.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -15,7 +17,7 @@ class _RegisterScreenState extends State<RegisterScreen> with TickerProviderStat
   final _formKey = GlobalKey<FormState>();
 
   // Controllers for form fields
-  final _userIdController = TextEditingController();
+  final _addressController = TextEditingController();
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _dateOfBirthController = TextEditingController();
@@ -25,7 +27,7 @@ class _RegisterScreenState extends State<RegisterScreen> with TickerProviderStat
   final _confirmPasswordController = TextEditingController();
 
   // Focus nodes for tracking focus
-  final _userIdFocusNode = FocusNode();
+  final _addressFocusNode = FocusNode();
   final _firstNameFocusNode = FocusNode();
   final _lastNameFocusNode = FocusNode();
   final _dateOfBirthFocusNode = FocusNode();
@@ -33,6 +35,7 @@ class _RegisterScreenState extends State<RegisterScreen> with TickerProviderStat
   final _phoneFocusNode = FocusNode();
   final _passwordFocusNode = FocusNode();
   final _confirmPasswordFocusNode = FocusNode();
+  final AuthRepository _authRepository = AuthRepository();
 
   // State variables
   bool _showPassword = false;
@@ -106,9 +109,9 @@ class _RegisterScreenState extends State<RegisterScreen> with TickerProviderStat
   }
 
   void _addFocusListeners() {
-    _userIdFocusNode.addListener(() {
+    _addressFocusNode.addListener(() {
       setState(() {
-        _focusedField = _userIdFocusNode.hasFocus ? 'User ID' : null;
+        _focusedField = _addressFocusNode.hasFocus ? 'Address' : null;
       });
     });
     _firstNameFocusNode.addListener(() {
@@ -188,51 +191,78 @@ class _RegisterScreenState extends State<RegisterScreen> with TickerProviderStat
     }
   }
 
+  DateTime? _parseDateOfBirth() {
+    final value = _dateOfBirthController.text.trim();
+    if (value.isEmpty) {
+      return null;
+    }
+
+    return DateTime.tryParse(value);
+  }
+
   Future<void> _handleRegistration() async {
     if (_formKey.currentState!.validate() && _agreeToTerms) {
       setState(() => _isLoading = true);
 
-      // Simulate API call
-      await Future.delayed(const Duration(seconds: 2));
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('isRegistered', true);
-      await prefs.setString('userEmail', _emailController.text);
-      await prefs.setString('userName', '${_firstNameController.text} ${_lastNameController.text}');
+      final result = await _authRepository.registerAuthorizedMember(
+        RegisterAuthorizedMemberRequest(
+          name: '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'.trim(),
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+          phoneNumber: _phoneController.text.trim().isEmpty
+              ? null
+              : _phoneController.text.trim(),
+          address: _addressController.text.trim().isEmpty
+              ? null
+              : _addressController.text.trim(),
+          dateOfBirth: _parseDateOfBirth(),
+        ),
+      );
 
       if (mounted) {
         setState(() => _isLoading = false);
 
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            title: const Row(
-              children: [
-                Icon(Icons.mark_email_read, color: Color(0xFF249E94), size: 28),
-                SizedBox(width: 12),
-                Text('Verification Email Sent'),
+        if (result.success) {
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              title: const Row(
+                children: [
+                  Icon(Icons.mark_email_read, color: Color(0xFF249E94), size: 28),
+                  SizedBox(width: 12),
+                  Text('Verification Email Sent'),
+                ],
+              ),
+              content: Text(
+                result.message ??
+                    'A verification email has been sent to ${_emailController.text}\n\nPlease verify your email before logging in.',
+                style: const TextStyle(height: 1.5),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    Navigator.pushReplacementNamed(context, AppConstants.loginRoute);
+                  },
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF249E94),
+                  ),
+                  child: const Text('OK, Go to Login'),
+                ),
               ],
             ),
-            content: Text(
-              'A verification email has been sent to ${_emailController.text}\n\nPlease verify your email before logging in.',
-              style: const TextStyle(height: 1.5),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(result.error ?? 'Registration failed. Please try again.'),
+              backgroundColor: const Color(0xFFE76F51),
+              duration: const Duration(seconds: 3),
             ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  Navigator.pushReplacementNamed(context, '/login');
-                },
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFF249E94),
-                ),
-                child: const Text('OK, Go to Login'),
-              ),
-            ],
-          ),
-        );
+          );
+        }
       }
     } else if (!_agreeToTerms) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -636,12 +666,11 @@ class _RegisterScreenState extends State<RegisterScreen> with TickerProviderStat
     return Column(
       children: [
         _buildAnimatedInputField(
-          label: 'User ID',
-          hint: 'Enter your user ID',
-          controller: _userIdController,
-          icon: Icons.person_outline,
-          focusNode: _userIdFocusNode,
-          validator: (value) => Validators.validateRequired(value, fieldName: 'User ID'),
+          label: 'Address',
+          hint: 'Enter your address (optional)',
+          controller: _addressController,
+          icon: Icons.location_on_outlined,
+          focusNode: _addressFocusNode,
         ),
         const SizedBox(height: 16),
         _buildAnimatedInputField(
@@ -671,8 +700,13 @@ class _RegisterScreenState extends State<RegisterScreen> with TickerProviderStat
           isDateField: true,
           validator: (value) {
             if (value == null || value.isEmpty) {
-              return 'Please enter your date of birth';
+              return null;
             }
+
+            if (DateTime.tryParse(value) == null) {
+              return 'Please enter a valid date';
+            }
+
             return null;
           },
         ),
@@ -708,7 +742,7 @@ class _RegisterScreenState extends State<RegisterScreen> with TickerProviderStat
           icon: Icons.phone_outlined,
           focusNode: _phoneFocusNode,
           keyboardType: TextInputType.phone,
-          validator: Validators.validatePhone,
+          validator: Validators.validateOptionalPhone,
         ),
         const SizedBox(height: 16),
         Column(
@@ -892,7 +926,7 @@ class _RegisterScreenState extends State<RegisterScreen> with TickerProviderStat
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           onTap: () {
-            Navigator.pushReplacementNamed(context, '/login');
+            Navigator.pushReplacementNamed(context, AppConstants.loginRoute);
           },
           child: const Text(
             'Already have an account? Login',
@@ -962,7 +996,7 @@ class _RegisterScreenState extends State<RegisterScreen> with TickerProviderStat
 
   @override
   void dispose() {
-    _userIdController.dispose();
+    _addressController.dispose();
     _firstNameController.dispose();
     _lastNameController.dispose();
     _dateOfBirthController.dispose();
@@ -973,7 +1007,7 @@ class _RegisterScreenState extends State<RegisterScreen> with TickerProviderStat
     _passwordController.removeListener(_updatePasswordStrength);
 
     // Dispose focus nodes
-    _userIdFocusNode.dispose();
+    _addressFocusNode.dispose();
     _firstNameFocusNode.dispose();
     _lastNameFocusNode.dispose();
     _dateOfBirthFocusNode.dispose();

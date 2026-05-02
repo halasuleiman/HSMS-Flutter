@@ -22,19 +22,31 @@ class TokenManager {
   /// Save token and expiration after successful login
   Future<void> saveTokens({
     required String accessToken,
-    required String refreshToken,
     required DateTime accessTokenExpiry,
-    required DateTime refreshTokenExpiry,
+    String? refreshToken,
+    DateTime? refreshTokenExpiry,
   }) async {
     await _ensureInitialized();
 
-    // Save tokens securely
     await _secureStorage.write(key: AppConstants.keyAccessToken, value: accessToken);
-    await _secureStorage.write(key: AppConstants.keyRefreshToken, value: refreshToken);
 
-    // Save expirations and metadata
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      await _secureStorage.write(key: AppConstants.keyRefreshToken, value: refreshToken);
+    } else {
+      await _secureStorage.delete(key: AppConstants.keyRefreshToken);
+    }
+
     await _prefs.setString(AppConstants.keyTokenExpiry, accessTokenExpiry.toIso8601String());
-    await _prefs.setString(AppConstants.keyRefreshTokenExpiry, refreshTokenExpiry.toIso8601String());
+
+    if (refreshTokenExpiry != null) {
+      await _prefs.setString(
+        AppConstants.keyRefreshTokenExpiry,
+        refreshTokenExpiry.toIso8601String(),
+      );
+    } else {
+      await _prefs.remove(AppConstants.keyRefreshTokenExpiry);
+    }
+
     await _prefs.setString(AppConstants.keyLoginTimestamp, DateTime.now().toIso8601String());
   }
 
@@ -173,37 +185,7 @@ class TokenManager {
 
   /// Refresh token (called by auth service)
   Future<String?> refreshAccessToken() async {
-    final refreshToken = await getRefreshToken();
-    if (refreshToken == null) return null;
-
-    if (!await isRefreshTokenValid()) return null;
-
-    // This would call your API to refresh the token
-    // For now, we'll simulate
-    try {
-      // Simulate API call to refresh token
-      await Future.delayed(const Duration(milliseconds: 500));
-
-      final newAccessToken = _generateNewAccessToken();
-      final newExpiry = DateTime.now().add(Duration(hours: AppConstants.tokenExpiryHours));
-
-      await _secureStorage.write(key: AppConstants.keyAccessToken, value: newAccessToken);
-      await _prefs.setString(AppConstants.keyTokenExpiry, newExpiry.toIso8601String());
-
-      return newAccessToken;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  String _generateNewAccessToken() {
-    // In production, this should come from your API
-    final payload = {
-      'email': _prefs.getString(AppConstants.keyUserEmail),
-      'exp': DateTime.now().add(Duration(hours: AppConstants.tokenExpiryHours)).toIso8601String(),
-      'iat': DateTime.now().toIso8601String(),
-    };
-    return Uri.encodeComponent(payload.toString());
+    return null;
   }
 
   Future<void> _ensureInitialized() async {
@@ -224,5 +206,10 @@ class TokenManager {
     } catch (e) {
       return null;
     }
+  }
+
+  Future<bool> hasStoredAccessToken() async {
+    await _ensureInitialized();
+    return await getAccessToken() != null;
   }
 }

@@ -96,6 +96,14 @@ class Validators {
     return null;
   }
 
+  static String? validateOptionalPhone(String? value) {
+    if (value == null || value.isEmpty) {
+      return null;
+    }
+
+    return validatePhone(value);
+  }
+
   // Required field validation (generic)
   static String? validateRequired(String? value, {String fieldName = 'This field'}) {
     if (value == null || value.isEmpty) {

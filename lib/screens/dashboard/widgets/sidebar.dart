@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gradproject/core/auth/auth_repository.dart';
+import 'package:gradproject/core/constants/app_constants.dart';
 
 class Sidebar extends StatelessWidget {
   final String activeTab;
@@ -199,10 +200,9 @@ class Sidebar extends StatelessWidget {
     );
 
     if (confirmed == true) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.clear();
+      await AuthRepository().logout();
       if (context.mounted) {
-        Navigator.pushReplacementNamed(context, '/login');
+        Navigator.pushReplacementNamed(context, AppConstants.loginRoute);
       }
     }
   }

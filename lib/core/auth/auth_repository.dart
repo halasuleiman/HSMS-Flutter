@@ -1,8 +1,7 @@
-import 'dart:convert';
 import 'package:gradproject/core/auth/token_manager.dart';
 import 'package:gradproject/services/auth_service.dart';
-import 'package:gradproject/core/constants/app_constants.dart';
-import 'package:flutter/foundation.dart';
+import 'package:gradproject/services/models/register_authorized_member_request.dart';
+import 'package:jwt_decoder/jwt_decoder.dart';
 
 class AuthRepository {
   static final AuthRepository _instance = AuthRepository._internal();
@@ -15,32 +14,41 @@ class AuthRepository {
   /// Login user and save tokens
   Future<LoginResult> login(String email, String password) async {
     try {
-      // Call actual login API
       final result = await _authService.login(email, password);
 
       if (result.success) {
-        // In a real app, these would come from the API response
-        final now = DateTime.now();
-        final accessTokenExpiry = now.add(Duration(hours: AppConstants.tokenExpiryHours));
-        final refreshTokenExpiry = now.add(Duration(days: AppConstants.refreshTokenExpiryDays));
+        final accessToken = result.accessToken;
+        final userId = result.userId;
+        final userName = result.userName;
+        final userRole = result.userRole;
 
-        // Save tokens securely
+        if (accessToken == null || accessToken.isEmpty) {
+          return LoginResult(
+            success: false,
+            error: 'Login succeeded but the API did not return a token.',
+          );
+        }
+
+        if (userId == null || userName == null || userName.isEmpty) {
+          return LoginResult(
+            success: false,
+            error: 'Login succeeded but the API response is incomplete.',
+          );
+        }
+
         await _tokenManager.saveTokens(
-          accessToken: result.accessToken!,
-          refreshToken: result.refreshToken!,
-          accessTokenExpiry: accessTokenExpiry,
-          refreshTokenExpiry: refreshTokenExpiry,
+          accessToken: accessToken,
+          accessTokenExpiry: _resolveAccessTokenExpiry(accessToken),
         );
 
-        // Save user info
         await _tokenManager.saveUserInfo(
-          userId: result.userId!,
+          userId: userId,
           email: email,
-          name: result.userName!,
-          role: result.userRole,
+          name: userName,
+          role: userRole,
         );
 
-        return LoginResult(success: true);
+        return result;
       }
 
       return result;
@@ -49,17 +57,12 @@ class AuthRepository {
     }
   }
 
-  /// Register user
-  Future<RegisterResult> register(Map<String, dynamic> userData) async {
+  /// Register authorized member
+  Future<RegisterResult> registerAuthorizedMember(
+    RegisterAuthorizedMemberRequest request,
+  ) async {
     try {
-      final result = await _authService.register(userData);
-
-      if (result.success) {
-        // Registration successful, user needs to verify email
-        return RegisterResult(success: true, message: 'Verification email sent');
-      }
-
-      return result;
+      return await _authService.registerAuthorizedMember(request);
     } catch (e) {
       return RegisterResult(success: false, error: e.toString());
     }
@@ -67,34 +70,13 @@ class AuthRepository {
 
   /// Check authentication status
   Future<AuthStatus> checkAuthStatus() async {
-    // Initialize token manager if needed
     await _tokenManager.init();
 
-    final isValid = await _tokenManager.isAccessTokenValid();
-
-    if (isValid) {
-      // Check if token needs refresh
-      if (await _tokenManager.needsRefresh()) {
-        final newToken = await _tokenManager.refreshAccessToken();
-        if (newToken != null) {
-          return AuthStatus.authenticated;
-        }
-        return AuthStatus.tokenExpired;
-      }
+    if (await _tokenManager.isAccessTokenValid()) {
       return AuthStatus.authenticated;
     }
 
-    // Check if refresh token is valid for renewal
-    if (await _tokenManager.isRefreshTokenValid()) {
-      final newToken = await _tokenManager.refreshAccessToken();
-      if (newToken != null) {
-        return AuthStatus.authenticated;
-      }
-      return AuthStatus.tokenExpired;
-    }
-
-    final hasToken = await _tokenManager.getAccessToken() != null;
-    if (hasToken) {
+    if (await _tokenManager.hasStoredAccessToken()) {
       return AuthStatus.tokenExpired;
     }
 
@@ -104,7 +86,6 @@ class AuthRepository {
   /// Logout user
   Future<void> logout() async {
     await _tokenManager.clearTokens();
-    await _authService.logout();
   }
 
   /// Check if user is authenticated (quick check)
@@ -132,6 +113,14 @@ class AuthRepository {
       expiresAt: expiry,
       remainingSeconds: await _tokenManager.getRemainingTokenTime() ?? 0,
     );
+  }
+
+  DateTime _resolveAccessTokenExpiry(String token) {
+    try {
+      return JwtDecoder.getExpirationDate(token);
+    } catch (_) {
+      return DateTime.now().add(const Duration(hours: 1));
+    }
   }
 }
 
